@@ -1,5 +1,5 @@
 """python3 -m unittest discover tests"""
-import json, re, sys, unittest
+import json, re, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from brief import build, load_cats, render, section
@@ -150,10 +150,68 @@ class Cover(unittest.TestCase):
         def ask(p, i=None):
             if '"off"' in p: return json.dumps([dict(n=1, feel="신기함", false=False, off=False, odd=False), dict(n=2, feel="겁", false=False, off=True, odd=False)])
             if "손가락이 멈추는" in p: return "[1]"
+            if "친구가 폰을" in p: return json.dumps([dict(n=i, say="왜?", kind="멈춤") for i in range(1, 9)])
             return json.dumps([self.c(title="딴 제목"), self.c(title="딴 제목", big="밥을 안 먹으면", small="병원에 간다")], ensure_ascii=False) if not self.seen else "[]"
         self.seen = False
         r = cover.make(self.MD, lambda p, i=None: ask(p, i), "렉돌", title="렉돌 키우기 쉬울까요")
         self.assertEqual({x["title"] for x in r["cands"]}, {"렉돌 키우기 쉬울까요"}); self.assertEqual(r["best"]["small"], "그래서 렉돌")
         self.assertIn("주인공 이야기가 아님", [w for x in r["dropped"] for w in x["why"]])
+
+    def test_blind_reaction_drops_nonsense_and_asks_again(self):
+        import cover
+        calls = []
+        def ask(p, i=None):
+            if "친구가 폰을" in p: calls.append("react"); return json.dumps([dict(n=int(n), say="뭔 소리야" if "바이올린" in x else "왜 빼?", kind="뭔 소리" if "바이올린" in x else "멈춤") for n, x in re.findall(r"^(\d+)\. (.+)$", p, re.M)])
+            if '"off"' in p: return json.dumps([dict(n=1, feel="신기함", false=False, off=False, odd=False)])
+            if "[먼저 쓴 안과" in p: calls.append("again"); return json.dumps([self.c()], ensure_ascii=False)
+            if '"next"' in p: return json.dumps([self.c(big="바이올린 세 개", small="월요일이 왔다")], ensure_ascii=False)
+            return "[]"
+        r = cover.make(self.MD, ask, "렉돌", title="렉돌 키우기 쉬울까요")
+        self.assertIn("again", calls); self.assertEqual(r["best"]["big"], "안으면 힘을 쭉 뺀다"); self.assertEqual(r["best"]["stop"], 1.0)
+        self.assertIn("글을 안 본 사람은 못 알아들음", [w for x in r["dropped"] for w in x["why"]])
+
+    def test_foreign_units_are_stopped(self):
+        import cover
+        md = self.MD + " 19파운드가 넘기도 해요."
+        self.assertIn("한국에서 안 쓰는 단위", cover.stops(self.c(big="19파운드 넘는데"), md, "렉돌"))
+
+    def test_invented_scene_is_dropped(self):
+        import cover
+        def ask(p, i=None): return json.dumps([dict(n=1, feel="신기함", base="렉돌은 안아 주면 몸에 힘을 쭉 빼고 늘어져요. 하루 20분은 놀아 줘야 해요.", made=False), dict(n=2, feel="겁", base="렉돌이 어제 갑자기 쓰러졌어요", made=False), dict(n=3, feel="겁", base="하루 20분은 놀아 줘야 해요", made=True)], ensure_ascii=False)
+        good, bad = cover.keep([self.c(), self.c(big="어제 쓰러졌다"), self.c(big="20분 놀다 다쳤다")], self.MD, ask)
+        self.assertEqual([c["big"] for c in good], ["안으면 힘을 쭉 뺀다"]); self.assertEqual({c["why"][0] for c in bad}, {"글에 없는 장면을 지어냄"})
+
+    def test_recent_shape_gives_way_only_when_close(self):
+        import cover
+        a, b = dict(shape="scene", place=0.5), dict(shape="hide", place=1.2)
+        self.assertEqual(cover.fresh([a, b], ["scene"])["shape"], "hide"); self.assertEqual(cover.fresh([a, dict(b, place=4)], ["scene"])["shape"], "scene"); self.assertEqual(cover.fresh([a, b], [])["shape"], "scene")
+        x, y = dict(shape="habit", feel="겁", place=0.5), dict(shape="why", feel="신기함", place=3)
+        self.assertEqual(cover.fresh([x, y], [], ["겁"])["feel"], "신기함"); self.assertEqual(cover.fresh([x, y], [], ["신기함"])["feel"], "겁")
+
+    def test_empty_hiding_and_losing_shapes_are_stopped(self):
+        import cover
+        self.assertTrue(cover.stops(self.c(big="먼저 볼 것", small="따로 있다"), self.MD, "렉돌")); self.assertTrue(cover.stops(self.c(shape="opinion"), self.MD, "렉돌")); self.assertEqual(cover.stops(self.c(shape="scene"), self.MD, "렉돌"), [])
+
+
+class Layout(unittest.TestCase):
+    def test_lines_never_split_a_phrase(self):
+        import layouts
+        for t, bad in (("안아 든 렉돌", "안아"), ("몸이 축 늘어졌다", "몸이 축"), ("날짜도 한 번에", "날짜도 한"), ("먹은 것 때문에", "먹은")):
+            for f in (layouts.cuts, layouts.split3): self.assertFalse([c for c in f(t) if len(c) > 1 and c[0] == bad], (t, f(t)))
+        self.assertIn(["안아 든", "렉돌"], layouts.cuts("안아 든 렉돌"))
+
+    def test_choice_needs_material_and_avoids_recent(self):
+        import layouts
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            ps = []
+            for i in range(4): p = Path(d) / f"{i}.jpg"; Image.new("RGB", (600, 600), (90 + i * 20, 120, 130)).save(p); ps.append(p)
+            self.assertEqual(layouts.choose("scene", ps[:1]), "clean")
+            self.assertNotIn(layouts.choose("now", ps[:1], "숲에서 태어난", "지금은 공식묘"), ("duo", "strip", "num"))
+            self.assertEqual(layouts.choose("now", ps, "숲에서 태어난", "지금은 공식묘"), "duo")
+            seen = []
+            for _ in range(4): seen.insert(0, layouts.choose("scene", ps, "안아 든 순간", "몸이 늘어졌다", seen))
+            self.assertEqual(len(set(seen)), 4)
+
 
 if __name__ == "__main__": unittest.main()
