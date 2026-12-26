@@ -14,6 +14,8 @@ description: 한국 독자가 어떤 이야기에서 멈추고 눌러 보는지�
 |---|---|
 | 글감 여럿 중 고르기 | `python3 scripts/pick.py 후보.txt` (한 줄에 하나, 무슨 일인지가 드러나게) |
 | 제목·첫 문장·첫 장 쓰기 | `python3 scripts/draft.py --topic "주제" --facts 재료.txt --format 쇼츠` |
+| **제목과 썸네일 글자 한 벌** (글을 다 쓴 뒤) | `python3 scripts/cover.py 글.md --kw 검색어 --who "고양이 키우는 30대" --old "지금 제목"` |
+| 제목은 두고 썸네일 글자만 | `python3 scripts/cover.py 글.md --kw 검색어 --title "정해진 제목"` |
 | 대표 사진·썸네일 고르기 | `python3 scripts/thumb.py --title "..." --images a.jpg b.jpg c.jpg --format 블로그` (제목과 함께 놓고 맞비교) |
 | 어떤 사진을 구할지 정하기 | `python3 scripts/thumb.py --title "..." --facts 재료.txt` |
 | 다 쓴 본문의 전달력 손보기 | `python3 scripts/body.py polish 글.md --out 새글.md` (한 번에 안 읽히는 문장만. 나머지는 한 글자도 안 바꿈) |

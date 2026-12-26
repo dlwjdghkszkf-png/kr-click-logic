@@ -133,4 +133,27 @@ class ThumbPick(unittest.TestCase):
             for h in ("사진", "본문"): self.assertRegex(section(v["body"], h), r"근거:.*믿음 정도: (높음|중간|낮음)", (c, h))
 
 
+
+class Cover(unittest.TestCase):
+    MD = "# 렉돌 키우기 쉬울까요\n\n렉돌은 안아 주면 몸에 힘을 쭉 빼고 늘어져요. 그래서 봉제인형이라는 이름이 붙었어요. 하루 20분은 놀아 줘야 해요."
+
+    def c(self, **k): return {**dict(title="렉돌 키우기 전에 알아 두면 좋은 한 가지 버릇", big="안으면 힘을 쭉 뺀다", small="그래서 렉돌", feel="신기함", fact="힘을 뺀다", next="왜?"), "from": "안아 주면 몸에 힘을 쭉 빼고 늘어져요", **k}
+
+    def test_stops_labels_invented_numbers_and_missing_keyword(self):
+        import cover
+        self.assertEqual(cover.stops(self.c(), self.MD, "렉돌"), [])
+        for k in (dict(small="진짜 이유는?"), dict(small="15년 산다"), dict(title="고양이를 키우기 전에 알아 두면 좋은 버릇 하나"), {"from": "글에 없는 문장을 근거로 적었다"}, dict(big="힘을 쭉 빼고 늘어지는 아주 긴 글자")):
+            self.assertTrue(cover.stops(self.c(**k), self.MD, "렉돌"), k)
+
+    def test_fixed_title_is_kept_and_unrelated_text_is_dropped(self):
+        import cover
+        def ask(p, i=None):
+            if '"off"' in p: return json.dumps([dict(n=1, feel="신기함", false=False, off=False, odd=False), dict(n=2, feel="겁", false=False, off=True, odd=False)])
+            if "손가락이 멈추는" in p: return "[1]"
+            return json.dumps([self.c(title="딴 제목"), self.c(title="딴 제목", big="밥을 안 먹으면", small="병원에 간다")], ensure_ascii=False) if not self.seen else "[]"
+        self.seen = False
+        r = cover.make(self.MD, lambda p, i=None: ask(p, i), "렉돌", title="렉돌 키우기 쉬울까요")
+        self.assertEqual({x["title"] for x in r["cands"]}, {"렉돌 키우기 쉬울까요"}); self.assertEqual(r["best"]["small"], "그래서 렉돌")
+        self.assertIn("주인공 이야기가 아님", [w for x in r["dropped"] for w in x["why"]])
+
 if __name__ == "__main__": unittest.main()
