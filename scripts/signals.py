@@ -14,7 +14,7 @@ random.seed(12)
 SPORT_PATH = {"kbo": "kbaseball", "mlb": "wbaseball", "kleague": "kfootball", "epl": "wfootball", "worldfootballetc": "wfootball", "footballetc": "kfootball", "kbl": "basketball", "wkbl": "basketball", "nba": "basketball", "sportsetc": "general"}
 
 
-def art(r):
+def art(r, get=get):
     host = {"연예": f"https://m.entertain.naver.com/article/{r['oid']}/{r['aid']}", "스포츠": f"https://m.sports.naver.com/{SPORT_PATH.get(r.get('kind'), r.get('kind')) or 'general'}/article/{r['oid']}/{r['aid']}"}
     q = get(host.get(r["sec"], f"https://n.news.naver.com/mnews/article/{r['oid']}/{r['aid']}")); t = q.text if q else ""
     b = re.search(r'id="dic_area".*?>(.*?)</article>', t, re.S) or re.search(r'id="(?:dic_area|comp_news_article|newsct_article)".*?>(.*)', t, re.S) or re.search(r'class="_article_content[^>]*>(.*)', t, re.S); raw = b[1] if b else ""

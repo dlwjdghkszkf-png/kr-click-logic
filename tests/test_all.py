@@ -1,5 +1,5 @@
 """python3 -m unittest discover tests"""
-import sys, unittest
+import json, re, sys, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from brief import build, load_cats, render, section
@@ -65,6 +65,72 @@ class T(unittest.TestCase):
     def test_calm_only_reorders_close_and_unflagged(self):
         b = [dict(text="가", win=90), dict(text="나", win=80), dict(text="다", win=80, odd="어색"), dict(text="라", win=20)]
         self.assertEqual([x["text"] for x in calm(b, lambda p: "[2]")], ["나", "가", "다", "라"]); self.assertEqual(calm(b, lambda p: "[9]"), b); self.assertEqual(calm([], None), [])
+
+
+class Thumb(unittest.TestCase):
+    def test_same_photo_is_kept_once(self):
+        import tempfile; from pathlib import Path; from PIL import Image; from thumb import unique
+        with tempfile.TemporaryDirectory() as d:
+            P = [Path(d) / f"{n}.png" for n in "abc"]; g = Image.linear_gradient("L"); g.save(P[0]); g.resize((300, 300)).save(P[1]); g.rotate(180).save(P[2])
+            self.assertEqual(unique(P), [P[0], P[2]])
+
+    def test_verdict_says_when_nothing_fits_or_it_is_a_tie(self):
+        from thumb import verdict; x = lambda w, h="맞음", t="덧붙임": dict(win=w, has=h, tie=t)
+        self.assertIn("새로 구한다", verdict([x(70, "다른 것"), x(60, "맞음", "딴것")])); self.assertIn("위 2장", verdict([x(70), x(62), x(30)])); self.assertEqual(verdict([x(90), x(50)]), "뚜렷한 1위")
+
+
+class Body(unittest.TestCase):
+    MD = "# 화분 물 주기, 며칠마다?\n\n[사진1]\n\n이 포스팅은 쿠팡 파트너스 활동의 일환으로 수수료를 제공받습니다.\n\n안녕하세요, 초록집이에요 🌱\n\n물은 7일마다 주고 있어요.\n잎이 한 장 떨어진 뒤로 바꿨어요.\n\n> 흙부터 봐요\n· 겉흙 : 손가락 한 마디\n흙이 이틀이 지나도 젖어 있었고 그래서 저는 물을 줄였는데 그 뒤로는 괜찮아졌어요.\n**물보다 흙이 먼저예요.**\n"
+
+    def fake(self, to="흙이 이틀이 지나도 젖어 있었어요. 물을 줄이니 괜찮아졌어요.", better=("B", "A"), changed="[]"):
+        n = {"i": 0}
+        def ask(p, img=None):
+            if "한 번에 안 들어오는" in p: return json.dumps([dict(n=int(re.search(r"\[(\d+)\] 흙이", p)[1]), to=to, why="길다")], ensure_ascii=False)
+            if "두 가지로 썼다" in p: return '["B"]' if re.search(r"B: " + re.escape(to), p) else '["A"]' if better == ("B", "A") else '["B"]'
+            if "앞 글과 고친 글" in p: return changed
+            raise AssertionError(p[:60])
+        return ask
+
+    def test_changes_only_the_picked_line(self):
+        from body import polish
+        r = polish(self.MD, ask=self.fake()); a, b = self.MD.split("\n"), r["text"].split("\n"); self.assertEqual(len(a), len(b))
+        self.assertEqual([k for k, (x, y) in enumerate(zip(a, b)) if x != y], [next(k for k, x in enumerate(a) if x.startswith("흙이 이틀"))])
+
+    def test_reverts_new_numbers_tone_worse_and_changed_meaning(self):
+        from body import polish
+        for kw in (dict(to="흙이 3일이 지나도 젖어 있었어요."), dict(to='흙이 이틀이 지나도 "축축"했어요.'), dict(to="흙이 이틀이 지나도 젖어 있었다."), dict(better=("B", "B")), dict(changed="[1]")):
+            r = polish(self.MD, ask=self.fake(**kw)); self.assertEqual((r["text"], r["changes"], len(r["dropped"])), (self.MD, [], 1), kw)
+
+    def test_never_offers_locked_lines(self):
+        from body import parse
+        L, _, prose = parse("# 제목\n\n프롬프트: 파일 세 개를 만들어 줘. 표로 정리해 줘.\n**명령어:** npm install something\n> 소제목이 여기 있어요\n오늘은 파일 세 개를 만들어 봤어요.\n이 글은 제휴 활동으로 수수료를 받습니다.")
+        self.assertEqual([L[i] for i in prose], ["오늘은 파일 세 개를 만들어 봤어요."])
+
+    def test_review_stops_when_title_is_not_answered(self):
+        import body; old = body.ask
+        try:
+            body.ask = lambda p, i=None: '{"want":"며칠마다","ans":0,"stall":0,"why":"","odd":[],"made":[]}'; self.assertTrue(body.review(self.MD)["stop"])
+            body.ask = lambda p, i=None: '{"want":"며칠마다","ans":2,"stall":0,"why":"","odd":[],"made":[]}'; self.assertFalse(body.review(self.MD)["stop"])
+        finally: body.ask = old
+
+
+class ThumbPick(unittest.TestCase):
+    def test_choose_ranks_and_sinks_unrelated(self):
+        import tempfile, thumb
+        from PIL import Image
+        old, om = thumb.ask, thumb.machine
+        with tempfile.TemporaryDirectory() as d:
+            P = [f"{d}/{n}.png" for n in "abc"]; [Image.new("RGB", (300, 200), c).save(p) for p, c in zip(P, ("red", "green", "blue"))]
+            try:
+                thumb.machine = lambda *a: []
+                thumb.ask = lambda p, i=None: '[{"no":1,"see":"빨강","tie":"딴것","fix":""},{"no":2,"see":"초록","tie":"덧붙임","fix":""},{"no":3,"see":"파랑","tie":"제목 그대로","fix":""}]' if "본 대로만" in p else json.dumps(["A"] * int(re.search(r"(\d+)개 출력", p)[1]))
+                r = thumb.choose(P, "초록 화분"); self.assertEqual(r[-1]["see"], "빨강"); self.assertEqual({x["win"] for x in r}, {50})
+            finally: thumb.ask, thumb.machine = old, om
+
+    def test_every_category_states_photo_and_body_evidence(self):
+        from brief import load_cats, section
+        for c, v in load_cats().items():
+            for h in ("사진", "본문"): self.assertRegex(section(v["body"], h), r"근거:.*믿음 정도: (높음|중간|낮음)", (c, h))
 
 
 if __name__ == "__main__": unittest.main()

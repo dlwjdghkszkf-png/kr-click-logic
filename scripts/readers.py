@@ -34,7 +34,7 @@ def ask(prompt, img=None, timeout=280):
     if os.environ.get("READER_CMD"):
         return subprocess.run([*shlex.split(os.environ["READER_CMD"]), *([str(img)] if img else [])], input=prompt, capture_output=True, text=True, timeout=timeout).stdout
     with tempfile.TemporaryDirectory(prefix="readers-") as d:  # 웹 글을 넣으므로 빈 폴더·읽기 전용·검색 끔
-        o = Path(d) / "o.md"; subprocess.run([shutil.which("codex") or "codex", "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "-C", d, "-c", "web_search=disabled", "--model", os.environ.get("READER_MODEL", "gpt-5.6-sol"), "-o", str(o), *(["-i", str(img)] if img else []), "-"], input=prompt, capture_output=True, text=True, timeout=timeout, cwd=d)
+        o = Path(d) / "o.md"; subprocess.run([shutil.which("codex") or "codex", "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "-C", d, "-c", "web_search=disabled", "--model", os.environ.get("READER_MODEL", "gpt-5.6-sol"), *(["-c", f"model_reasoning_effort={os.environ['READER_EFFORT']}"] if os.environ.get("READER_EFFORT") else []), "-o", str(o), *(["-i", str(img)] if img else []), "-"], input=prompt, capture_output=True, text=True, timeout=timeout, cwd=d)
         return o.read_text() if o.exists() else ""
 
 
