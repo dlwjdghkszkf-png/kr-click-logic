@@ -6,7 +6,7 @@
 
 python3 scripts/cover.py draft.md [--kw 검색어] [--who "고양이 키우는 30대"] [--old "지금 제목"] [--note 말투.md] [--no-text] [--json]
 """
-import argparse, json, re
+import argparse, json, re, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -29,7 +29,8 @@ READ = """너는 방금 아래 글을 읽은 평범한 사람이다. 편집자�
    - 글이 "그럴 수 있다" 고 했으면 그만큼만 말한다. 글에 "~하면 의심한다" 고만 있으면 "~했다" 로 바꿔 없던 일을 만들지 않는다. "~한다면", "~할 때" 로 쓴다. 실제로 일어난 일로 적힌 것만 "~했다" 로 쓴다.
    - 주인공은 {about} 이고 사진에 크게 나온다. 그 사진을 손가락으로 가리키며 옆 사람에게 하는 말이다. 사진에 보이는 생김새나 다들 아는 인상에서 시작해 글이 알려 준 사실로 뒤집거나 잇는다.
    - 주인공을 다른 것으로 바꿔도 그대로 말이 되면 남의 이야기다. 주인공이라서 생기는 일, 주인공을 두고 사람들이 잘못 아는 것을 말한다. 안의 절반 이상은 글의 중심 사실에서 뽑는다.
-   - 숫자는 늘어놓지 않는다. 그 숫자가 보는 사람에게 무슨 일인지로 말한다(내 돈, 내 몸, 내 하루).{fixed}
+   - 숫자는 늘어놓지 않는다. 그 숫자가 보는 사람에게 무슨 일인지로 말한다(내 돈, 내 몸, 내 하루). "20.2%" 는 "다섯 중 하나" 처럼 사람이 세는 말로 바꾼다.
+   - 전문 용어와 영어 줄임말은 풀어서 말한다. 글 제목에 나온 말만 그대로 쓴다.{fixed}
 
 감을 잡는 보기(낱말은 가져오지 않는다):
    밋밋함 「냉장고 정리법 / 칸별 보관 요령」 → 마음이 움직임 「문 쪽에 둔 우유 / 제일 먼저 상한다」 (뜨끔)
@@ -93,10 +94,18 @@ AGAIN = """
 {seen}
 "그래서?" 는 두 줄이 답까지 다 말해 버렸거나 보는 사람과 상관없다는 뜻이고, "뭔 소리야" 는 두 줄이 이어지지 않는다는 뜻이다.
 같은 대목을 되풀이하지 말고 새로 쓴다. 첫 줄은 누가·무엇을 했는지 그림처럼 보이게, 둘째 줄은 "그래서 어떻게 됐는데?" 가 저절로 나오는 자리에서 멈춘다. 답은 말하지 않되 "이것" 으로 때우지 않는다."""
+MEND = """
+
+[눈은 가는데 틀린 안과 그 까닭]
+{wrong}
+이 안들은 버리기 아깝다. 눈이 가던 자리는 살리고 틀린 낱말만 글에 적힌 사실로 바꿔 다시 쓴다. 잘못 본 것은 잘못 본 것이라고 밝히고, 글이 잇지 않은 두 일을 까닭과 결과로 잇지 않고, 가능성은 가능성만큼만 말한다.
+   보기 「감기 3주 / 폐까지 번졌다」 (감기가 아니라 결핵이었다) → 「감기인 줄 안 기침 / 3주 뒤 폐 사진에 찍힌 것」
+   보기 「커피 끊자 / 두통이 사라졌다」 (글에는 끊은 일과 나은 일이 따로 적혀 있다) → 「커피 끊은 지 열흘 / 아침 두통이 없던 날」"""
 from shapes import AVOID, SHAPES, WRITE
 TABLE = "\n".join(f"     {k} {SHAPES[k][0]}: {v[0]}. 보기 「{v[1]}」" for k, v in WRITE.items())
 EMPTY = re.compile(r"['‘\"]?(이것|이거|이 것|이곳|이 사람|여기|그것|따로 있다|먼저 볼 것|의외의 것)")
 LABEL = re.compile(r"총정리|한눈에|가이드|체크리스트|\d+\s*단계|\d+\s*가지\s*(정리|방법)?$|완벽\s*정리|진짜 이유|이유는\s*\?|왜\s*\?$|충격|경악|대박|소름|헉")
+KNOWN = {"AI", "TV", "PC", "SNS", "CCTV", "DNA", "MRI", "CT", "KTX", "SUV", "ETF", "IT", "DM", "PDF", "OK", "VIP", "MBTI", "MC", "CEO", "USB", "LED", "QR", "PT", "KB", "SK", "LG", "KT"}      # 풀어 쓰지 않아도 다들 아는 것
 flat = lambda t: re.sub(r"[\s\"'“”‘’.,…·~!?*#>\-]", "", t or "")
 size = lambda t: len(re.sub(r"\s", "", t or ""))
 
@@ -107,7 +116,7 @@ def arr(t):
     except ValueError: return []
 
 
-def stops(c, md, kw="", big=11, small=14, lo=18, hi=42, text=True, fixed=False):
+def stops(c, md, kw="", big=11, small=14, lo=18, hi=42, text=True, fixed=False, known=""):
     """기계로 거를 수 있는 것: 글에 없는 숫자, 옮겨 적지 않은 근거, 이름표, 길이, 검색어 빠짐, 썸네일과 제목이 같은 말."""
     f, out = flat(md), []; t = "" if fixed else c.get("title", ""); all_ = f"{t} {c.get('big','')} {c.get('small','')}" if text else t
     if len(flat(c.get("from"))) < 8 or flat(c["from"]) not in f: out.append("근거 문장이 글에 없음")
@@ -116,6 +125,7 @@ def stops(c, md, kw="", big=11, small=14, lo=18, hi=42, text=True, fixed=False):
     if not fixed and not lo <= len(t) <= hi: out.append(f"제목 {len(t)}자")
     if kw and not fixed and flat(kw).lower() not in flat(t).lower() and not all(flat(w).lower() in flat(t).lower() for w in kw.split()): out.append("검색어 빠짐")
     if re.search(r"\d\s*(파운드|온스|인치|피트|마일|화씨|갤런)", " ".join(str(c.get(k, "")) for k in ("big", "small", "title"))): out.append("한국에서 안 쓰는 단위")
+    if text and (ab := [w for w in re.findall(r"(?<![A-Za-z])[A-Z]{2,5}(?![A-Za-z])", f"{c.get('big','')} {c.get('small','')}") if w not in KNOWN and w not in f"{kw} {known}"]): out.append(f"보통 사람이 모르는 줄임말 {ab[0]}")
     if c.get("shape") in AVOID: out.append(f"지는 꼴: {SHAPES[c['shape']][0]}")
     if text and EMPTY.search(f"{c.get('big','')} {c.get('small','')}") and size(EMPTY.sub("", f"{c.get('big','')} {c.get('small','')}")) < 7: out.append("구체적인 반쪽 없이 감추기만 함")
     if text and not 3 <= size(c.get("big")) <= big + 1: out.append(f"큰 글자 {size(c.get('big'))}자")
@@ -167,55 +177,95 @@ def fresh(r, used, feels=(), near=1.0):
     return next((c for c in r if not same(c) and scary(c) <= scary(top) and 0 <= c.get("place", 99) - top.get("place", 0) <= near), top)
 
 
-def make(md, ask, kw="", who="평범한", old=None, note="", text=True, n=8, big=11, small=14, lo=18, hi=42, title="", used=(), feels=(), photo=None):
-    """best(고른 것), cands(살아남은 안), dropped(버린 까닭). old={'title','big','small'} 를 주면 같은 줄에 세워 지금 것보다 나은지 본다.
-    title 을 주면 제목은 그대로 두고 썸네일 글자만 짓는다(제목이 이미 잘 눌리는 곳). used = 최근 글에 쓴 꼴, feels = 최근 글의 마음(최근 것부터) — 비슷비슷하면 다른 것을 고른다. photo = 글자를 얹을 사진."""
-    rec = [SHAPES[u][0] for u in list(used)[:3] if u in SHAPES]
+def make(md, ask, kw="", who="평범한", old=None, note="", text=True, n=8, big=11, small=14, lo=18, hi=42, title="", used=(), feels=(), photo=None, check=None, pen=None, floor=.6, rounds=5, limit=540):
+    """best(고른 것), cands(살아남은 안), dropped(버린 까닭), rounds(쓴 판 수). old={'title','big','small'} 를 주면 같은 줄에 세워 지금 것보다 나은지 본다.
+    title 을 주면 제목은 그대로 두고 썸네일 글자만 짓는다(제목이 이미 잘 눌리는 곳). used = 최근 글에 쓴 꼴, feels = 최근 글의 마음(최근 것부터) — 비슷비슷하면 다른 것을 고른다. photo = 글자를 얹을 사진.
+    틀렸거나 약한 안은 버리고 끝내지 않는다. 까닭을 들려주고 floor 를 넘는 맞는 안이 나올 때까지 rounds 판(limit 초)까지 다시 쓴다. 끝내 못 넘으면 best["weak"]=True.
+    check(안 목록, final) = 쓰는 쪽의 검사. 안마다 걸린 까닭(없으면 "")을 돌려준다. final=False 는 글자를, True 는 새 제목까지 본다. pen = 번갈아 쓸 다른 글쓴이(다른 모델). 같은 손이 거듭 쓰면 같은 말만 나온다."""
+    rec = [SHAPES[u][0] for u in list(used)[:3] if u in SHAPES]; t0 = time.time()
     about = f"'{kw}'" if kw else f"제목 「{title or (old or {}).get('title', '')}」 의 소재" if title or old else "이 글의 소재"
     if photo:                                   # 사진을 안 보고 쓰면 검은 고양이 위에 "검은 털 대신 오렌지" 를 얹는다
         see = re.sub(r"\s+", " ", ask("이 사진에 크게 나온 것의 생김새와 색, 하고 있는 짓, 옆에 있는 물건을 한국어 한 줄(60자 이내)로 본 대로만 적는다. 다른 말은 하지 않는다.", photo) or "").strip()[:90]
         about += f" (사진에 보이는 것: {see})" if see else ""
     body = re.sub(r"\[사진[^\]]*\]|<!--.*?-->", "", md, flags=re.S); p = READ.format(about=about, who=who, n=n, big=big, small=small, lo=lo, hi=hi, note=note.strip(), md=body[:9000], shapes=TABLE, used=f" 최근 글에 쓴 꼴({', '.join(rec)})은 하나씩만 쓴다." if rec else "", kw=f" 검색어 '{kw}' 를 앞쪽에 자연스럽게 넣는다." if kw else "",
                                                                                    fixed=f"\n   - 제목은 이미 정해졌다: 「{title}」 title 칸에 그대로 옮긴다. 썸네일은 이 제목이 말하지 않은 것을 말한다." if title else "")
-    with ThreadPoolExecutor(2) as ex: raw = [c for r in ex.map(lambda _: arr(ask(p)), range(2)) for c in r if isinstance(c, dict) and c.get("title")]
-    ok, dropped = [], []
-    for c in raw:
-        c = {k: str(v or "").strip() for k, v in c.items()}
-        if title: c["title"] = title
-        s = stops(c, md, kw, big, small, lo, hi, text, bool(title)); (dropped if s else ok).append(dict(c, why=s) if s else c)
-    ok = list({flat(c.get("big")) + flat(c.get("small")) + flat(c["title"]): c for c in reversed(ok)}.values())[::-1]      # 같은 안은 한 번만
-    if ok and text:                             # 글을 안 본 사람에게 먼저 보이고, 시큰둥하면 그 반응을 들고 다시 쓴다
-        ok = react(ok, ask, about)
-        for turn in range(2):                    # 두 번째는 멈춘 사람이 거의 없을 때만
-            if sum(c["stop"] > .5 for c in ok) >= (1 if turn else 4): break
-            seen = "\n".join(f"   「{c['big']} / {c.get('small', '')}」 → {c['say']}" for c in sorted(ok, key=lambda c: -c["stop"])[:10])
-            two = [{k: str(v or "").strip() for k, v in x.items()} for x in arr(ask(p + AGAIN.format(seen=seen))) if isinstance(x, dict) and x.get("title")]; new = []
-            for c in two:
-                if title: c["title"] = title
-                s = stops(c, md, kw, big, small, lo, hi, text, bool(title)); dropped.append(dict(c, why=s)) if s else new.append(c)
-            have = {flat(c.get("big")) + flat(c.get("small")) for c in ok}; new = [c for c in new if flat(c.get("big")) + flat(c.get("small")) not in have]
-            ok += react(new + ok[:6], ask, about)[:len(new)] if new else []      # 하나만 보이면 다들 멈췄다고 한다. 먼저 쓴 안과 섞어 보인다
-        dropped += [dict(c, why=["글을 안 본 사람은 못 알아들음"]) for c in ok if c["lost"] > .5]; ok = [c for c in ok if c["lost"] <= .5]
-        ok = sorted(ok, key=lambda c: -c["stop"])[:10]
-    if not ok: return dict(best=None, cands=[], dropped=dropped)
-    good, bad = keep(ok, body, ask, text, about); dropped += bad
-    if not good: return dict(best=None, cands=[], dropped=dropped)
+    known = title or (old or {}).get("title", ""); dropped, seen = [], {}; name = lambda c: flat(c.get("big")) + flat(c.get("small")) + ("" if text else flat(c.get("title")))
+
+    def write(q, who_):
+        try: got = arr((who_ or ask)(q))
+        except Exception: got = []
+        return got or (arr(ask(q)) if who_ else [])      # 다른 글쓴이가 막히면 원래 글쓴이가 쓴다
+
+    def sift(raw):
+        out = []
+        for c in raw:
+            if not isinstance(c, dict) or not c.get("title"): continue
+            c = {k: str(v or "").strip() for k, v in c.items()}
+            if title: c["title"] = title
+            k = name(c) if text else flat(c["title"])
+            if k in seen: continue               # 같은 안은 한 번만
+            s = stops(c, md, kw, big, small, lo, hi, text, bool(title), known)
+            if s: dropped.append(dict(c, why=s)); text and any("줄임말" in x or "없는 숫자" in x for x in s) and wrong.append(dict(c, why=s))
+            else: seen[k] = c; out.append(c)
+        return out
+
+    def judge(cs, final):
+        """(맞는 안, 틀린 안). 글을 읽은 눈과 쓰는 쪽 검사를 함께 지난다."""
+        if not cs: return [], []
+        with ThreadPoolExecutor(2) as ex:        # 서로 기대지 않는 두 눈이라 함께 본다
+            w = ex.submit(check, cs, final) if check else None; g, b = keep(cs, body, ask, text, about); w = w.result() if w else [""] * len(cs)
+        why = {(name(c), c.get("title")): x for c, x in zip(cs, w)}; at = lambda c: why.get((name(c), c.get("title")), "")
+        return [c for c in g if not at(c)], b + [dict(c, why=[at(c)]) for c in g if at(c)]
+
+    good, weak, wrong, turn = [], [], [], 0
+    with ThreadPoolExecutor(2) as ex: new = sift([c for r in ex.map(lambda w: write(p, w), (None, pen)) for c in r])
+    for turn in range(1, rounds + 1):
+        if text and new:                        # 글을 안 본 사람에게 먼저 보인다. 하나만 보이면 다들 멈췄다고 하므로 먼저 쓴 안과 섞는다
+            mix = [c for c in good + weak if c not in new][:6] if turn > 1 else []
+            new = [dict(c, cstop=c["stop"]) for c in react(new + mix, ask, about)[:len(new)]]
+            dropped += [dict(c, why=["글을 안 본 사람은 못 알아들음"]) for c in new if c["lost"] > .5]
+            weak += [c for c in new if c["lost"] > .5 or c["stop"] < floor]; new = sorted((c for c in new if c["lost"] <= .5), key=lambda c: -c["stop"])[:10]
+        g, b = judge(new, False); good += g; wrong += b; dropped += b
+        fresh_ = [c for c in good if c.get("stop", 1) >= floor and not c.get("twice")]
+        if text and fresh_:                      # 셋 중 둘은 우연히도 나온다. 새 사람 셋에게 한 번 더 보여 합친 값으로 정한다
+            two_ = react(fresh_ + [c for c in weak if c not in fresh_][:5], ask, about)[:len(fresh_)]
+            for c, x in zip(fresh_, two_): c.update(twice=True, stop=round((c["stop"] + x["stop"]) / 2, 2), say=" · ".join(dict.fromkeys(filter(None, (c.get("say"), x.get("say")))))); c["cstop"] = c["stop"]
+        strong = [c for c in good if c.get("stop", 1) >= floor]
+        if len(strong) >= (3 if turn == 1 else 1) or turn == rounds or time.time() - t0 > limit or not text and good: break
+        q = p
+        if weak or good: q += AGAIN.format(seen="\n".join(f"   「{c['big']} / {c.get('small', '')}」 → {c.get('say', '')}" for c in sorted(good + weak, key=lambda c: -c.get("stop", 0))[:10]))
+        if wrong: q += MEND.format(wrong="\n".join(f"   「{c.get('big', '')} / {c.get('small', '')}」 → {c['why'][0]}" for c in sorted(wrong, key=lambda c: -c.get("stop", 0))[:6]))
+        new = sift(write(q, pen if turn % 2 else None))
+    good = [c for c in good if c.get("stop", 1) >= floor] or sorted(good, key=lambda c: -c.get("stop", 0))[:3]
+    end = lambda r, b: dict(best=b and dict(b, weak=b.get("cstop", 1) < floor), beats_old=(not r[0].get("old")) if old and r else None, cands=r, dropped=dropped, rounds=turn)
+    if not good: return end([], None)
     if title:
         r = order(good[:12] + ([dict(old, old=True)] if old else []), ask, who, text) if len(good) > 1 or old else good
-        return dict(best=fresh(r, used, feels), beats_old=(not r[0].get("old")) if old else None, cands=r, dropped=dropped)
+        return end(r, fresh(r, used, feels))
     lead = order(good, ask, who, text, 2) if len(good) > 1 else good; two = lead[:1] + [c for c in lead[1:] if flat(c.get("fact")) != flat(lead[0].get("fact")) and flat(c.get("big")) != flat(lead[0].get("big"))][:1]
-    kwl = f" 검색어 '{kw}' 를 앞쪽에 넣는다." if kw else ""
-    def more(c):
-        t = [dict(c, title=str(x.get("title", "")).strip(), tshape=str(x.get("shape", ""))) if isinstance(x, dict) else dict(c, title=str(x).strip()) for x in arr(ask(TITLE.format(big=c.get("big", ""), small=c.get("small", ""), fact=c.get("fact", ""), next=c.get("next", ""), lo=lo, hi=hi, kw=kwl, note=note.strip(), shapes=TABLE, md=body[:9000]))) if isinstance(x, (str, dict))]
+    kwl = f" 검색어 '{kw}' 를 앞쪽에 넣는다." if kw else ""; heard = []
+
+    def more(c, w=None):
+        q = TITLE.format(big=c.get("big", ""), small=c.get("small", ""), fact=c.get("fact", ""), next=c.get("next", ""), lo=lo, hi=hi, kw=kwl, note=note.strip(), shapes=TABLE, md=body[:9000])
+        if heard: q += "\n\n[먼저 쓴 제목과, 글을 안 본 사람이 한 말 또는 걸린 까닭. 같은 말을 되풀이하지 않고 이 반응을 넘어서게 새로 쓴다]\n" + "\n".join(heard[:14])
+        t = [dict(c, title=str(x.get("title", "")).strip(), tshape=str(x.get("shape", ""))) if isinstance(x, dict) else dict(c, title=str(x).strip()) for x in write(q, w) if isinstance(x, (str, dict))]; out = []
         for x in t:
-            w = stops(x, md, kw, big, small, lo, hi, text); w and dropped.append(dict(x, why=w))
-        return [x for x in t if not stops(x, md, kw, big, small, lo, hi, text)]
-    with ThreadPoolExecutor(2) as ex: new = [x for g in ex.map(more, two) for x in g]
-    g2, bad2 = keep(new, body, ask, text, about) if new else ([], []); dropped += bad2
-    pool = (g2 + two)[:14] + ([dict(old, old=True)] if old else [])
-    ts = react(pool, ask, about, False); pool = [dict(c, tsay=t["say"], tstop=t["stop"], stop=round((c["stop"] + t["stop"]) / 2, 2) if "stop" in c else t["stop"]) for c, t in zip(pool, ts)]      # 제목도 글을 안 본 사람에게 따로 보인다
-    r = order(pool, ask, who, text) if len(pool) > 1 else pool
-    return dict(best=fresh(r, used, feels), beats_old=(not r[0].get("old")) if old else None, cands=r, dropped=dropped)
+            s = stops(x, md, kw, big, small, lo, hi, text, False, known)
+            dropped.append(dict(x, why=s)) if s else out.append(x)
+        return out
+
+    pool = []
+    for k in range(2):                           # 제목도 글을 안 본 사람에게 따로 보이고, 시큰둥하면 한 번 더 쓴다
+        with ThreadPoolExecutor(2) as ex: new = [x for g in ex.map(lambda c: more(c, pen if k else None), two) for x in g]
+        g, b = judge((new + ([] if k else two))[:16], True); dropped += b
+        cs = g + ([dict(old, old=True)] if old and not k else [])
+        ts = react(cs, ask, about, False) if cs else []
+        pool += [dict(c, tsay=t["say"], tstop=t["stop"], stop=round((c["stop"] + t["stop"]) / 2, 2) if "stop" in c else t["stop"]) for c, t in zip(cs, ts)]
+        if any(c["tstop"] >= floor for c in pool if not c.get("old")) or time.time() - t0 > limit: break
+        heard = [f"「{c['title']}」 → {c['tsay']}" for c in pool if not c.get("old")] + [f"「{c['title']}」 → {c['why'][0]}" for c in b]
+    if not any(not c.get("old") for c in pool): return end([], None) if not old else dict(end([dict(old, old=True)], dict(two[0], title=old["title"])), cands=[dict(c, title=old["title"]) for c in good])      # 새 제목이 다 걸렸다. 글자는 살아 있으니 지금 제목에 얹는다
+    r = order(pool[:18], ask, who, text) if len(pool) > 1 else pool
+    return end(r, fresh(r, used, feels))
 
 
 if __name__ == "__main__":

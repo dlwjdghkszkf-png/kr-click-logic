@@ -20,7 +20,7 @@ NUM = re.compile(r"(?:약\s*)?\d[\d,.]*(?:\s*[~∼-]\s*\d[\d,.]*)?\s*(?:만|억|
 w_ = lambda t: sum(1.0 if ord(c) > 0x2E80 else .32 if c in " .,'’!·" else .8 if "A" <= c <= "Z" else .62 for c in t); e = html.escape
 
 
-FRONT = set("한두세네첫온새헌옛이그저몇단큰긴매각전총약안못더덜잘꼭축쭉푹막확툭뚝딱싹다또늘왜")      # 뒤 낱말에 붙여 읽는 한 글자
+FRONT = set("한두세네첫온새헌옛이그저몇단큰긴매각전총약안못더덜잘꼭축쭉푹막확툭뚝딱싹다또늘왜딴맨갓참")      # 뒤 낱말에 붙여 읽는 한 글자
 
 
 def joint(a, b):
@@ -68,9 +68,12 @@ def text(ls, fs, css, colors=("#fff", "#ffe14d"), stroke=True, lead=1.16, font=F
 
 
 def clash(name, p, big, small, W=800, H=800):
-    """글자가 얼굴을 얼마나 덮나(0~1). 위·아래·말풍선 배치만 본다."""
-    f = face(p) if name in ("foot", "head", "say", "note") else None
+    """글자나 어두운 칸이 얼굴을 얼마나 덮나(0~1)."""
+    f = face(p) if name in ("foot", "head", "say", "note", "side") else None
     if not f: return 0.0
+    if name == "side":                           # 옆 칸은 폭의 절반 남짓이 어둡다. 얼굴이 크거나 가운데면 반쪽이 가려진다(12-27 볼캡·안경 쓴 의사)
+        left = f[0] + f[2] / 2 > .42; _, b = crop(p, W, H, (.74 if left else .26, .45), f, 1.12); x0, x1 = (0, W * .52) if left else (W * .48, W)
+        return max(0, min(b[0] + b[2], x1) - max(b[0], x0)) / max(1, b[2])
     pad = round(W * .05); cap, wide = {"say": (84, W * .8), "note": (98, W * .8)}.get(name, (118, W - pad * 2)); ls, fs = lay_text(big, small, wide, cap); th = len(ls) * fs * 1.2 + pad * 1.6; tw = max(w_(t) for t, _ in ls) * fs + pad; need = th / H
     _, b = crop(p, W, H, {"foot": (.5, (1 - need) / 2), "head": (.5, need + (1 - need) / 2), "say": (.5, .68), "note": (.56, .3)}[name], f, 1.05); y0, y1 = (0, th) if name in ("head", "say") else (H - th, H); x0, x1 = (W / 2 - tw / 2, W / 2 + tw / 2) if name == "say" else (0, tw)
     return max(0, min(b[0] + b[2], x1) - max(b[0], x0)) * max(0, min(b[1] + b[3], y1) - max(b[1], y0)) / max(1, b[2] * b[3])

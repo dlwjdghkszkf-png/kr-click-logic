@@ -170,6 +170,23 @@ class Cover(unittest.TestCase):
         self.assertIn("again", calls); self.assertEqual(r["best"]["big"], "안으면 힘을 쭉 뺀다"); self.assertEqual(r["best"]["stop"], 1.0)
         self.assertIn("글을 안 본 사람은 못 알아들음", [w for x in r["dropped"] for w in x["why"]])
 
+    def test_unknown_abbreviations_are_stopped(self):
+        import cover
+        md = self.MD + " HCM 검사를 받아요."
+        self.assertIn("보통 사람이 모르는 줄임말 HCM", cover.stops(self.c(big="다섯 중 하나", small="심장이 HCM"), md, "렉돌")); self.assertEqual(cover.stops(self.c(small="TV 앞의 렉돌"), md, "렉돌"), [])
+        self.assertEqual(cover.stops(self.c(small="HCM 있는 렉돌"), md, "렉돌", known="렉돌 HCM 검사"), [])
+
+    def test_lucky_pass_is_shown_to_new_people(self):
+        import cover
+        n = []
+        def ask(p, i=None):
+            if "친구가 폰을" in p: n.append(1); ok = len(n) <= 3 or "새로 쓴" in p; return json.dumps([dict(n=int(k), say="왜?" if ok and ("새로" in x or len(n) <= 3) else "그래서?", kind="멈춤" if ok and ("새로" in x or len(n) <= 3) else "그래서?") for k, x in re.findall(r"^(\d+)\. (.+)$", p, re.M)])
+            if '"off"' in p: return json.dumps([dict(n=k, feel="신기함", false=False, off=False, odd=False) for k in range(1, 9)])
+            if '"next"' in p: return json.dumps([self.c(big="새로 쓴 렉돌")] if "[먼저 쓴 안과" in p else [self.c()], ensure_ascii=False)
+            return "[1]"
+        r = cover.make(self.MD, ask, "렉돌", title="렉돌 키우기 쉬울까요")
+        self.assertEqual(r["best"]["big"], "새로 쓴 렉돌"); self.assertFalse(r["best"]["weak"])
+
     def test_foreign_units_are_stopped(self):
         import cover
         md = self.MD + " 19파운드가 넘기도 해요."
@@ -196,9 +213,19 @@ class Cover(unittest.TestCase):
 class Layout(unittest.TestCase):
     def test_lines_never_split_a_phrase(self):
         import layouts
-        for t, bad in (("안아 든 렉돌", "안아"), ("몸이 축 늘어졌다", "몸이 축"), ("날짜도 한 번에", "날짜도 한"), ("먹은 것 때문에", "먹은")):
+        for t, bad in (("안아 든 렉돌", "안아"), ("몸이 축 늘어졌다", "몸이 축"), ("날짜도 한 번에", "날짜도 한"), ("먹은 것 때문에", "먹은"), ("모자 따라 딴 분위기", "모자 따라 딴")):
             for f in (layouts.cuts, layouts.split3): self.assertFalse([c for c in f(t) if len(c) > 1 and c[0] == bad], (t, f(t)))
         self.assertIn(["안아 든", "렉돌"], layouts.cuts("안아 든 렉돌"))
+
+    def test_side_panel_never_covers_half_a_face(self):
+        import layouts, tempfile
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.jpg"; Image.new("RGB", (900, 900)).save(p); old = layouts.face
+            try:
+                layouts.face = lambda _: [.23, .24, .42, .42]; self.assertGreater(layouts.clash("side", p, "옷은 그대로인데", "모자 따라 딴 분위기"), .12); self.assertNotEqual(layouts.choose("flip", [p], "옷은 그대로인데", "모자 따라 딴 분위기"), "side")
+                layouts.face = lambda _: [.75, .3, .15, .2]; self.assertEqual(layouts.clash("side", p, "가", "나"), 0)
+            finally: layouts.face = old
 
     def test_choice_needs_material_and_avoids_recent(self):
         import layouts
