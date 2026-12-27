@@ -17,7 +17,7 @@ FIT = {  # 제목 꼴 → 어울리는 배치(앞이 먼저)
     "versus": "duo band side", "why": "head side foot", "quote": "say foot note", "insider": "note side band", "unfair": "side foot head", "ask": "say band head", "tried": "note num foot",
     "odd": "side head foot", "limit": "band num head", "list": "strip band foot"}
 NUM = re.compile(r"(?:약\s*)?\d[\d,.]*(?:\s*[~∼-]\s*\d[\d,.]*)?\s*(?:만|억|천|조)?\s*(?:원|%|명|번|회|일|년|개월|주|시간|분|초|배|편|곳|개|살|세|kg|g|cm|도|건|가지)?")
-w_ = lambda t: sum(1.0 if ord(c) > 0x2E80 else .32 if c in " .,'’!·" else .62 for c in t); e = html.escape
+w_ = lambda t: sum(1.0 if ord(c) > 0x2E80 else .32 if c in " .,'’!·" else .8 if "A" <= c <= "Z" else .62 for c in t); e = html.escape
 
 
 FRONT = set("한두세네첫온새헌옛이그저몇단큰긴매각전총약안못더덜잘꼭축쭉푹막확툭뚝딱싹다또늘왜")      # 뒤 낱말에 붙여 읽는 한 글자
