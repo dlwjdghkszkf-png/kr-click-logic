@@ -217,6 +217,11 @@ class Layout(unittest.TestCase):
             for f in (layouts.cuts, layouts.split3): self.assertFalse([c for c in f(t) if len(c) > 1 and c[0] == bad], (t, f(t)))
         self.assertIn(["안아 든", "렉돌"], layouts.cuts("안아 든 렉돌"))
 
+    def test_compound_amounts_stay_whole(self):
+        import layouts
+        for x, y in (("2만 8천 원이던 집이", "2만 8천 원"), ("1억 2천만 원 벌고", "1억 2천만 원"), ("566원 받았다", "566원"), ("3시간 2분", "3시간"), ("10만 원 5만 원", "10만 원"), ("23명이 팔았다", "23명")): self.assertEqual(layouts.NUM.search(x)[0].strip(), y, x)
+        self.assertNotIn("num", layouts.have(["a"], "2만 8천 원이던 집이", "다시 보니 5만 원대", False)); self.assertIn("num", layouts.have(["a"], "퇴직금 0원", "하루 먼저 나가서", False)); self.assertNotIn("num", layouts.have(["a"], "숫자 없음", "", False))      # 크게 뽑은 숫자 뒤에 토씨가 떨어지면 못 읽는다
+
     def test_side_panel_never_covers_half_a_face(self):
         import layouts, tempfile
         from PIL import Image

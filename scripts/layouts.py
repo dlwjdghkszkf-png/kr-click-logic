@@ -16,7 +16,7 @@ FIT = {  # 제목 꼴 → 어울리는 배치(앞이 먼저)
     "scene": "foot side head", "flip": "band head note", "habit": "head foot note", "ruin": "num side band", "now": "duo foot side", "price": "num band foot", "line": "num band head",
     "versus": "duo band side", "why": "head side foot", "quote": "say foot note", "insider": "note side band", "unfair": "side foot head", "ask": "say band head", "tried": "note num foot",
     "odd": "side head foot", "limit": "band num head", "list": "strip band foot"}
-NUM = re.compile(r"(?:약\s*)?\d[\d,.]*(?:\s*[~∼-]\s*\d[\d,.]*)?\s*(?:만|억|천|조)?\s*(?:원|%|명|번|회|일|년|개월|주|시간|분|초|배|편|곳|개|살|세|kg|g|cm|도|건|가지)?")
+NUM = re.compile(r"(?:약\s*)?\d[\d,.]*(?:\s*[~∼-]\s*\d[\d,.]*)?(?:\s*(?:천만|백만|만|억|천|백|조)(?:\s*\d[\d,.]*(?=\s*(?:천만|백만|만|억|천|백|원)))?)*\s*(?:원|%|명|번|회|일|년|개월|주|시간|분|초|배|편|곳|개|살|세|kg|g|cm|도|건|가지)?")
 w_ = lambda t: sum(1.0 if ord(c) > 0x2E80 else .32 if c in " .,'’!·" else .8 if "A" <= c <= "Z" else .62 for c in t); e = html.escape
 
 
@@ -79,7 +79,7 @@ def clash(name, p, big, small, W=800, H=800):
     return max(0, min(b[0] + b[2], x1) - max(b[0], x0)) * max(0, min(b[1] + b[3], y1) - max(b[1], y0)) / max(1, b[2] * b[3])
 
 
-def have(photos, big, small, quote): return {"photo"} | ({"two"} if len(photos) > 1 else set()) | ({"many"} if len(photos) > 3 else set()) | ({"num"} if NUM.search(f"{big} {small}") else set()) | ({"quote"} if quote else set())
+def have(photos, big, small, quote): return {"photo"} | ({"two"} if len(photos) > 1 else set()) | ({"many"} if len(photos) > 3 else set()) | ({"num"} if any(not re.match(r"[가-힣]", f"{big} {small}"[m.end():]) for m in [max(NUM.finditer(f"{big} {small}"), key=lambda m: len(m[0].strip()), default=None)] if m) else set()) | ({"quote"} if quote else set())
 
 
 def choose(shape, photos, big="", small="", used=(), quote=False):

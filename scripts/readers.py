@@ -30,7 +30,13 @@ P = """너는 한국의 평범한 뉴스 독자 4명이다. 편집자나 분석�
 JSON 배열만 출력한다. 각 원소에 no 와 위 항목 전부."""
 
 
-def ask(prompt, img=None, timeout=280):
+def ask(prompt, img=None, timeout=170):
+    """한 번 멎은 호출 때문에 글 하나를 통째로 버리지 않게, 끊고 한 번 더 부른다."""
+    try: return _ask(prompt, img, timeout)
+    except subprocess.TimeoutExpired: return _ask(prompt, img, timeout + 80)
+
+
+def _ask(prompt, img, timeout):
     if os.environ.get("READER_CMD"):
         return subprocess.run([*shlex.split(os.environ["READER_CMD"]), *([str(img)] if img else [])], input=prompt, capture_output=True, text=True, timeout=timeout).stdout
     with tempfile.TemporaryDirectory(prefix="readers-") as d:  # 웹 글을 넣으므로 빈 폴더·읽기 전용·검색 끔
